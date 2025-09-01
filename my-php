@@ -1,0 +1,263 @@
+<?php
+define('DB_HOST', 'localhost');
+define('DB_NAME', 'crud_app2'); // use different db name
+define('DB_USER', 'root');
+define('DB_PASS', '');
+
+class Database {
+    private $host = DB_HOST;
+    private $db_name = DB_NAME;
+    private $username = DB_USER;
+    private $password = DB_PASS;
+    public $conn;
+
+    public function getConnection() {
+        $this->conn = null;
+        try {
+            $this->conn = new PDO(
+                "mysql:host=" . $this->host . ";dbname=" . $this->db_name, 
+                $this->username, 
+                $this->password
+            );
+            $this->conn->exec("set names utf8");
+            $this->conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        } catch(PDOException $exception) {
+            if ($exception->getCode() == 1049) {
+                $this->createDatabase();
+            } else {
+                echo "Connection error: " . $exception->getMessage();
+            }
+        }
+        return $this->conn;
+    }
+
+    private function createDatabase() {
+        try {
+            $temp_conn = new PDO("mysql:host=" . $this->host, $this->username, $this->password);
+            $temp_conn->exec("CREATE DATABASE IF NOT EXISTS " . $this->db_name);
+            $temp_conn = null;
+
+            $this->conn = new PDO(
+                "mysql:host=" . $this->host . ";dbname=" . $this->db_name, 
+                $this->username, 
+                $this->password
+            );
+            $this->conn->exec("set names utf8");
+            $this->conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+            $this->conn->exec("CREATE TABLE IF NOT EXISTS users (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(100) NOT NULL,
+                email VARCHAR(100) NOT NULL UNIQUE,
+                phone VARCHAR(20),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )");
+        } catch(PDOException $exception) {
+            echo "Database creation error: " . $exception->getMessage();
+        }
+    }
+}
+
+class UserRepository {
+    private $db;
+    private $table_name = "users";
+
+    public function __construct() {
+        $database = new Database();
+        $this->db = $database->getConnection();
+    }
+
+    public function create($name, $email, $phone) {
+        $query = "INSERT INTO " . $this->table_name . " (name, email, phone) VALUES (:name, :email, :phone)";
+        $stmt = $this->db->prepare($query);
+        $stmt->bindParam(":name", $name);
+        $stmt->bindParam(":email", $email);
+        $stmt->bindParam(":phone", $phone);
+        return $stmt->execute();
+    }
+
+    public function readAll() {
+        $query = "SELECT * FROM " . $this->table_name . " ORDER BY id DESC";
+        $stmt = $this->db->prepare($query);
+        $stmt->execute();
+        return $stmt;
+    }
+
+    public function readOne($id) {
+        $query = "SELECT * FROM " . $this->table_name . " WHERE id = :id LIMIT 0,1";
+        $stmt = $this->db->prepare($query);
+        $stmt->bindParam(":id", $id);
+        $stmt->execute();
+        return $stmt->fetch(PDO::FETCH_ASSOC);
+    }
+
+    public function update($id, $name, $email, $phone) {
+        $query = "UPDATE " . $this->table_name . " SET name = :name, email = :email, phone = :phone WHERE id = :id";
+        $stmt = $this->db->prepare($query);
+        $stmt->bindParam(":name", $name);
+        $stmt->bindParam(":email", $email);
+        $stmt->bindParam(":phone", $phone);
+        $stmt->bindParam(":id", $id);
+        return $stmt->execute();
+    }
+
+    public function delete($id) {
+        $query = "DELETE FROM " . $this->table_name . " WHERE id = :id";
+        $stmt = $this->db->prepare($query);
+        $stmt->bindParam(":id", $id);
+        return $stmt->execute();
+    }
+}
+
+$userRepo = new UserRepository();
+$message = '';
+
+if ($_POST) {
+    $id = $_POST["id"] ?? "";
+    $name = trim($_POST["name"]);
+    $email = trim($_POST["email"]);
+    $phone = trim($_POST["phone"]);
+
+    if (!empty($name) && !empty($email)) {
+        if (empty($id)) {
+            $message = $userRepo->create($name, $email, $phone)
+                ? "<div class='alert success'>User created successfully!</div>"
+                : "<div class='alert error'>Unable to create user. Email might already exist.</div>";
+        } else {
+            $message = $userRepo->update($id, $name, $email, $phone)
+                ? "<div class='alert success'>User updated successfully!</div>"
+                : "<div class='alert error'>Unable to update user.</div>";
+        }
+    } else {
+        $message = "<div class='alert error'>Please fill in all required fields.</div>";
+    }
+}
+
+if (isset($_GET['delete'])) {
+    $message = $userRepo->delete($_GET['delete'])
+        ? "<div class='alert success'>User deleted successfully!</div>"
+        : "<div class='alert error'>Unable to delete user.</div>";
+}
+
+$edit_user = isset($_GET['edit']) ? $userRepo->readOne($_GET['edit']) : null;
+$stmt = $userRepo->readAll();
+$num = $stmt->rowCount();
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Dark CRUD App</title>
+<style>
+    body {
+        background: #1a1a2e;
+        color: #eaeaea;
+        font-family: Arial, sans-serif;
+        padding: 20px;
+    }
+    .container {
+        max-width: 1100px;
+        margin: auto;
+        display: flex;
+        gap: 20px;
+    }
+    header {
+        text-align: center;
+        margin-bottom: 30px;
+    }
+    header h1 {
+        font-size: 2.5rem;
+        background: linear-gradient(45deg,#ff6ec4,#7873f5);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+    .form-section, .list-section {
+        background: #16213e;
+        padding: 20px;
+        border-radius: 10px;
+        flex: 1;
+    }
+    input[type="text"], input[type="email"] {
+        width: 100%;
+        padding: 10px;
+        border: none;
+        border-radius: 6px;
+        margin-bottom: 15px;
+        background: #0f3460;
+        color: #fff;
+    }
+    input:focus {
+        outline: 2px solid #e94560;
+    }
+    .btn {
+        padding: 10px 20px;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        font-weight: bold;
+        background: linear-gradient(45deg,#ff6ec4,#7873f5);
+        color: #fff;
+    }
+    .btn-edit { background: #16c79a; }
+    .btn-delete { background: #e94560; }
+    .card {
+        background: #0f3460;
+        margin-bottom: 15px;
+        padding: 15px;
+        border-radius: 8px;
+    }
+    .card h3 {
+        margin: 0 0 5px;
+        color: #ff6ec4;
+    }
+    .alert {
+        padding: 10px;
+        margin-bottom: 20px;
+        border-radius: 6px;
+    }
+    .success { background: #16c79a; color: #fff; }
+    .error { background: #e94560; color: #fff; }
+</style>
+</head>
+<body>
+    <header>
+        <h1>The CRUD App</h1>
+        <p>Manage Users Through CRUD Operations</p>
+    </header>
+    <div class="container">
+        <div class="form-section">
+            <h2><?php echo $edit_user ? "Edit User" : "Add User"; ?></h2>
+            <?php echo $message; ?>
+            <form method="post">
+                <?php if ($edit_user): ?>
+                    <input type="hidden" name="id" value="<?php echo $edit_user['id']; ?>">
+                <?php endif; ?>
+                <input type="text" name="name" placeholder="Name *" required value="<?php echo $edit_user['name'] ?? ''; ?>">
+                <input type="email" name="email" placeholder="Email *" required value="<?php echo $edit_user['email'] ?? ''; ?>">
+                <input type="text" name="phone" placeholder="Phone" value="<?php echo $edit_user['phone'] ?? ''; ?>">
+                <button class="btn"><?php echo $edit_user ? "Update" : "Add"; ?></button>
+                <?php if ($edit_user): ?>
+                    <a href="index.php" class="btn" style="background:#888;">Cancel</a>
+                <?php endif; ?>
+            </form>
+        </div>
+        <div class="list-section">
+            <h2>User List</h2>
+            <?php if ($num > 0): ?>
+                <?php while ($row = $stmt->fetch(PDO::FETCH_ASSOC)): ?>
+                    <div class="card">
+                        <h3><?php echo htmlspecialchars($row['name']); ?></h3>
+                        <p>Email: <?php echo htmlspecialchars($row['email']); ?></p>
+                        <p>Phone: <?php echo htmlspecialchars($row['phone']); ?></p>
+                        <a href="?edit=<?php echo $row['id']; ?>" class="btn btn-edit">Edit</a>
+                        <a href="?delete=<?php echo $row['id']; ?>" class="btn btn-delete" onclick="return confirm('Delete user?')">Delete</a>
+                    </div>
+                <?php endwhile; ?>
+            <?php else: ?>
+                <p>No users found</p>
+            <?php endif; ?>
+        </div>
+    </div>
+</body>
+</html>
